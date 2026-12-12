@@ -1,0 +1,3 @@
+# Exact text that may appear although it contains a term, or an e-mail address
+# allowed in the history. Copy to ~/.config/sni-watchdog/privacy/allowlist.txt.
+lorem-host.example

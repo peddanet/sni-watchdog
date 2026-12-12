@@ -50,6 +50,30 @@ SESSION_WAIT=65            # s: cosmic-session >= 1.12.0 restarts the panel with
 VERIFY_WAIT=30             # s: wait for the watcher to answer afterwards
 APPLET_RE='^(/usr/bin/)?cosmic-applet-status-area( |$)'
 
+# One-time move of the old layout (before 1.3.0 the data lived in
+# ~/scripts/sni-watchdog). Runs only when SNI_WATCHDOG_DIR is not set, moves
+# every file with mv --backup=numbered (nothing is overwritten or deleted),
+# reports every move and removes only folders that became empty.
+migrate_old_layout() {
+    local old="$HOME/scripts/sni-watchdog" f rel dest
+    [ -n "${SNI_WATCHDOG_DIR:-}" ] && return 0
+    [ -d "$old" ] || return 0
+    [ "$old" = "$BASE" ] && return 0
+    echo "sni-watchdog: moving the old data folder $old to $BASE" >&2
+    while IFS= read -r -d '' f; do
+        rel="${f#"$old"/}"
+        case "$rel" in
+            logs/*|state/*) dest="$BASE/$rel" ;;
+            *)              dest="$BASE/migrated/$rel" ;;
+        esac
+        mkdir -p "$(dirname "$dest")"
+        LC_ALL=C mv -v --backup=numbered -- "$f" "$dest" >&2
+    done < <(find "$old" -type f -print0)
+    find "$old" -depth -type d -empty -delete
+    echo "sni-watchdog: old data folder moved; program files from it are kept in $BASE/migrated/" >&2
+}
+
+migrate_old_layout
 mkdir -p "$DIAGDIR" "$STATEDIR"
 
 log() {

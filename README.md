@@ -10,6 +10,25 @@ appears.
 Upstream report: [pop-os/cosmic-applets#1317](https://github.com/pop-os/cosmic-applets/issues/1317).
 This is a stop-gap until that is fixed.
 
+## How this project is built
+
+```mermaid
+flowchart LR
+    F[feature/&lt;name&gt;] --> G{tools/check.sh<br/>privacy + shellcheck}
+    G -->|pass| D[develop]
+    D --> R[release commit<br/>CHANGELOG version]
+    R --> M[main]
+    M --> T[tag vX.Y.Z]
+    T --> D
+```
+
+Changes go through a feature branch into `develop`; a release is merged into
+`main` and tagged, then `develop` is fast-forwarded to `main`. The pre-push hook
+runs `tools/check.sh` (privacy scan and shellcheck) before every push. The
+project follows the conventions in
+[peddanet/dev-conventions](https://github.com/peddanet/dev-conventions), with
+the deviations listed [below](#deviations-from-dev-conventions).
+
 > **Warning:** when the watcher hangs, this tool **stops and restarts
 > `cosmic-panel`** (top bar and dock disappear for a few seconds). It only
 > makes sense on COSMIC. Read the script before you install it.
@@ -99,7 +118,10 @@ remove the duplicate anyway.
 | `~/.local/state/sni-watchdog/logs/diag/` | one diagnosis file per repair |
 | `~/.local/state/sni-watchdog/state/` | failure counter, time of the last repair |
 
-`$XDG_STATE_HOME` is honoured. To keep the data elsewhere, set an absolute
+`$XDG_STATE_HOME` is honoured. Before 1.3.0 the data lived in
+`~/scripts/sni-watchdog`; the first run of 1.3.0 moves it once into the folder
+above (nothing is overwritten or deleted, every move is reported, program files
+from the old folder are kept in `migrated/`). To keep the data elsewhere, set an absolute
 `SNI_WATCHDOG_DIR` in a drop-in:
 
 ~~~bash
@@ -128,7 +150,20 @@ The data directory is left in place; delete it yourself if you no longer need it
 
 ## Development
 
-`tools/check.sh` runs shellcheck over all shell files.
+See [CONTRIBUTING.md](CONTRIBUTING.md): set-up, local files, checks, release.
+
+## Deviations from dev-conventions
+
+This is a single shell script, so only the parts of the conventions that fit a
+shell project are applied:
+
+| Convention | Here |
+|---|---|
+| seven gates (privacy, shell, format, lint, types, security, tests) | privacy and shell only; there is no Python code |
+| `tools/release.sh` from the bundle | releases are made by hand with the steps in CONTRIBUTING.md |
+| `install.sh` from `templates/install.sh` (Python venv) | install commands in this README; the script needs no venv |
+| version in `__init__.py` | version in the script header and in CHANGELOG.md |
+| CI on GitHub, VHS recording of the checks | none |
 
 ## License
 
