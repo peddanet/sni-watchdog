@@ -1,0 +1,6 @@
+# One private term per line (case-insensitive): real name, host names,
+# private folder names, local IP ranges. Copy to
+# ~/.config/sni-watchdog/privacy/denylist.txt and replace these examples.
+Lorem Ipsum
+lorem-host
+192.0.2.

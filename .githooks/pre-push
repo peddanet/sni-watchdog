@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Runs all gates before every push. Activate once per clone:
+#   git config core.hooksPath .githooks
+# Never bypass with --no-verify.
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/tools/check.sh"
