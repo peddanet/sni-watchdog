@@ -23,14 +23,33 @@ A systemd user timer runs `sni-watchdog --timer` every minute:
    their applet processes.
 2. Ask the watcher `IsStatusNotifierHostRegistered` with a 3 s timeout.
 3. After **two failed checks in a row** (at most one repair per 10 min): write a
-   diagnosis file, freeze the panel, stop its applets, kill the panel, wait 5 s
-   for `cosmic-session` (it did not restart the panel in our tests) and start a
-   new panel in a transient systemd scope with the old panel's environment.
+   diagnosis file, freeze the panel, stop its applets, kill the panel and wait up
+   to 65 s for `cosmic-session` to restart it (1.12.0 does so within 60 s). Only
+   if no panel appears, start one in a transient systemd scope with the old
+   panel's environment.
 4. Success only if exactly one panel runs and a **new** process owns the
    watcher and answers.
 
 Monotonic systemd timers pause during suspend, so after resume the next check
 runs within about one minute.
+
+## Panel gone for minutes? Check cosmic-session first
+
+`cosmic-session` restarts an exited panel with an exponentially growing delay.
+Before cosmic-session 1.12.0 (launch-pad before commit `3349902`) that delay had
+no upper bound and the counter never reset, so after a long uptime with a few
+panel exits the panel stays away for up to an hour (measured: 15 min at restart
+17, 35 min at restart 18, 61 min at restart 19 in a 14-day session). The fix is
+in cosmic-session 1.12.0, but a running session keeps the old binary until you
+log out:
+
+~~~bash
+readlink "/proc/$(pgrep -xo cosmic-session)/exe"
+journalctl -b --no-pager | grep -E 'before restarting process cosmic-panel' | tail -n 5
+~~~
+
+`/usr/bin/cosmic-session (deleted)` means the session runs an outdated binary:
+log out or reboot. `sni-watchdog --status` reports the same.
 
 ## Check whether you are affected
 
