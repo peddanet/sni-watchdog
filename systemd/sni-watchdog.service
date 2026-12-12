@@ -1,0 +1,8 @@
+[Unit]
+Description=COSMIC StatusNotifierWatcher watchdog (check / dedupe / restart cosmic-panel)
+Documentation=https://github.com/peddanet/sni-watchdog
+
+[Service]
+Type=oneshot
+TimeoutStartSec=180
+ExecStart=%h/.local/bin/sni-watchdog --timer

@@ -1,0 +1,19 @@
+sequenceDiagram
+    autonumber
+    participant V as VLC (Qt5 UI)
+    participant B as D-Bus session bus
+    participant W as cosmic-applet-status-area<br/>(org.kde.StatusNotifierWatcher)
+    participant P as cosmic-panel
+    Note over W: after suspend/hibernate:<br/>process alive, name still owned,<br/>event loop no longer answers
+    V->>B: AddMatch NameOwnerChanged(org.kde.StatusNotifierWatcher)
+    V->>B: Introspect /StatusNotifierWatcher
+    B->>W: forward method call
+    Note over V: poll(..., 24980 ms)<br/>no reply
+    V-->>V: libdbus default timeout (25 s) expires
+    V->>V: continue building the main window
+    Note over V,P: Workaround: watchdog restarts cosmic-panel,<br/>which starts a fresh status-area applet (new owner)
+    P->>W: spawn new applet
+    W->>B: RequestName org.kde.StatusNotifierWatcher
+    V->>B: Introspect (next start)
+    B->>W: forward
+    W-->>V: reply in ms
