@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-12
+
 ### Added
 
 - `tools/privacy_scan.sh` (private terms in files, paths, commit messages; no-reply identities) and a pre-push hook that runs `tools/check.sh`.

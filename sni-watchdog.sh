@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sni-watchdog.sh  (1.2.0)
+# sni-watchdog.sh  (1.3.0)
 #
 # Workaround for COSMIC: cosmic-applet-status-area (owner of the D-Bus name
 # org.kde.StatusNotifierWatcher) sometimes stops answering after sleep/hibernate.
