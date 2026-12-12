@@ -2,7 +2,7 @@
 title: "25-Second VLC Startup Delay on Pop!_OS 24.04 / COSMIC"
 subtitle: "Root cause, evidence, recovery lessons and the sni-watchdog workaround"
 author: "peddanet — analysis session with Claude"
-date: "2026-12-12 (v2)"
+date: "2026-12-12 (v3)"
 ---
 
 # Abstract
@@ -17,7 +17,11 @@ no longer answered. Restarting `cosmic-panel` (which spawns a fresh applet)
 removes the delay immediately (24.9 s → 0.39 s). No upstream fix exists in
 `pop-os/cosmic-applets` as of 2026-12-12, so a systemd user timer
 (`sni-watchdog`, v4) now checks the watcher every minute and restarts the
-panel when it hangs. The session also enlarged the hibernate swap from 20 GiB
+panel when it hangs. A second finding explains why the panel sometimes stayed
+away for a quarter of an hour or longer: `cosmic-session` restarts the panel
+with an exponentially growing delay that, before version 1.12.0, had no upper
+bound and was never reset (restart 19 after a 14-day uptime: 61 min). The
+session also enlarged the hibernate swap from 20 GiB
 to 36 GiB and masked Pop!_OS' zram service.
 
 # 1 Symptom
@@ -38,7 +42,7 @@ to 36 GiB and masked Pop!_OS' zram service.
 | D-Bus session bus | forwards method calls between programs of the user session |
 | `cosmic-applet-status-area` | COSMIC tray applet; owns `org.kde.StatusNotifierWatcher` (and `com.system76.CosmicStatusNotifierWatcher`) and displays the icons |
 | `cosmic-panel` | top bar / dock; spawns all applets as child processes |
-| `cosmic-session` | session supervisor; **does not** restart a killed `cosmic-panel` (measured, see §6) |
+| `cosmic-session` | session supervisor; restarts an exited `cosmic-panel` with exponential backoff (see §6.1) |
 | `sni-watchdog` (new) | systemd user timer + oneshot service; checks the watcher and repairs it |
 
 The freedesktop specification describes the watcher as one service on the
@@ -141,7 +145,7 @@ A scan of all bus peers during the incident additionally found
 `com.system76.CosmicOsd` (`cosmic-osd`, running since boot) not answering —
 a separate, unexplained finding.
 
-# 5 Workaround: sni-watchdog v4
+# 5 Workaround: sni-watchdog 1.2.0
 
 ## 5.1 Behaviour
 
@@ -152,9 +156,10 @@ a separate, unexplained finding.
 3. After **two consecutive** failures (at most one repair per 10 min):
    write a diagnosis file, freeze the panel (`SIGSTOP`), stop its child
    processes, kill the panel, stop orphaned status-area applets.
-4. Wait 5 s for `cosmic-session`; it does not restart the panel, so the
-   watchdog starts it itself in a transient scope unit with the old panel's
-   environment (minus `WAYLAND_SOCKET`).
+4. Wait up to 65 s for `cosmic-session` to restart the panel (1.12.0 does so
+   within 60 s). Only if none appears does the watchdog start it itself in a
+   transient scope unit with the old panel's environment (minus
+   `WAYLAND_SOCKET`).
 5. Success only if exactly one panel runs and a **new** process owns the
    watcher and answers.
 
@@ -228,9 +233,48 @@ systemctl --user disable --now sni-watchdog.timer
 | `pkill -x cosmic-applet-status-area` matches nothing: process names (`comm`) are cut to 15 characters (`cosmic-applet-s`) | match long names with `pgrep -f` on the full command line |
 | killing the hung applet alone: the panel respawns an applet, but it did **not** take over the watcher name | restart the whole panel instead |
 | applets survive the death of their panel (orphans) | freeze the panel, stop its children, then kill it |
-| `cosmic-session` did not restart a killed panel (60 s measured, nothing) | the watchdog starts the panel itself |
+| the panel did not come back for minutes after it was killed | not a missing restart but the unbounded backoff of the old `cosmic-session` (§6.1); the watchdog waits 65 s, then starts the panel itself |
 | starting a panel by hand while another runs → duplicate bars, every tray icon twice/three times | the watchdog removes duplicates on every run |
 | a "success" check against the old applet is a false positive | success requires a new watcher owner |
+
+## 6.1 Why the panel stayed away for minutes: restart backoff
+
+`cosmic-session` starts the panel through the process manager `launch-pad` with
+unlimited restarts and `RestartMode::ExponentialBackoff(10 ms)`. Before every
+restart `launch-pad` sleeps 2^n × a random value between 0 and 10 ms, where n is
+the number of earlier restarts. Exiting by a signal counts as a failure and
+triggers a restart.
+
+`launch-pad` commit `3349902` (2026-11-10, "reset restart count after uptime and
+cap backoff") caps the delay at 60 s and resets the counter after 60 s of
+uptime. `cosmic-session` uses it from commit `8a60899` (Epoch 1.12.0) on;
+before, it pinned `5b516ee` (no cap, no reset).
+
+On this machine `cosmic-session` had been running since 2026-11-27 (14 days)
+with the 1.11.0 binary; the 1.12.0 package was installed during the session, so
+`/proc/<pid>/exe` showed `/usr/bin/cosmic-session (deleted)`. The journal shows
+the doubling:
+
+| Restart n | Delay | Time |
+|---|---|---|
+| 5–9 | 0.3–1 s | 30 Nov – 2 Dec |
+| 10–13 | 8–41 s | 2 Dec – 9 Dec |
+| 14–16 | 2.5–4.4 min | 9 Dec – 11 Dec |
+| 17 | 15.3 min | 12 Dec 02:19:31 → panel back 02:34:49 |
+| 18 | 35 min | 12 Dec 02:46:57 |
+| 19 | 61 min | 12 Dec 15:11:46 |
+
+Restarts 5–16 were not caused by the analysis: the panel exited about a dozen
+times on its own within 14 days. Remedy: log out or reboot so that the 1.12.0
+session runs.
+
+~~~bash
+readlink "/proc/$(pgrep -xo cosmic-session)/exe"
+~~~
+
+~~~bash
+journalctl -b --no-pager | grep -E 'before restarting process cosmic-panel' | tail -n 5
+~~~
 
 Emergency start if no bar is visible at all (normal user):
 
@@ -276,6 +320,7 @@ Effective from the next boot; afterwards `swapon --show` lists only
 | actual trigger of the hang | read `logs/diag/` after the next automatic repair |
 | `cosmic-osd` not answering | observe; not touched by the watchdog |
 | zram mask | verify with `swapon --show` after reboot |
+| panel exits on its own (12 times in 14 days) | check the journal for the exit reason after the reboot |
 | upstream report | comment with the data of this analysis on issue #1317 (`docs/upstream-comment_issue-1317_2026-12-12.md`) |
 
 # Glossary
@@ -301,6 +346,7 @@ Effective from the next boot; afterwards `swapon --show` lists only
 | zram | compressed swap device in RAM | <https://docs.kernel.org/admin-guide/blockdev/zram.html> |
 | Hibernate / resume | suspend-to-disk; the kernel finds the image via `resume=` | <https://docs.kernel.org/power/swsusp.html> |
 | Watchdog | program that checks a service and repairs it | — |
+| Exponential backoff | waiting time that doubles after every failed attempt | <https://en.wikipedia.org/wiki/Exponential_backoff> |
 
 # Sources
 
@@ -329,3 +375,7 @@ All links, including those in the glossary, checked on 2026-12-12; none was dead
 10. strace(1): <https://man7.org/linux/man-pages/man1/strace.1.html>
 11. proc_pid_comm(5) — 15-character process name limit:
     <https://man7.org/linux/man-pages/man5/proc_pid_comm.5.html>
+12. pop-os/cosmic-session `src/main.rs` — restart mode of the process manager:
+    <https://github.com/pop-os/cosmic-session/blob/master/src/main.rs>
+13. pop-os/launch-pad commit 3349902 — reset restart count after uptime and
+    cap backoff: <https://github.com/pop-os/launch-pad/commit/3349902d55c7c51688e7641ab0102b641f118350>

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Wait up to 65 s for cosmic-session to restart the panel before starting one (was 5 s); cosmic-session 1.12.0 restarts it within 60 s, so the watchdog no longer races it and creates a duplicate.
+
+### Added
+
+- `--status` reports when the running cosmic-session is an outdated binary (updated since login).
+- Diagnosis file lists the last cosmic-session restart delays of this boot.
+- README and handout v3: why the panel can stay away for up to an hour (unbounded restart backoff in cosmic-session before 1.12.0).
+
+### Fixed
+
+- Documentation said cosmic-session does not restart the panel; it does, with an exponentially growing delay.
+
 ## [1.1.0] - 2026-12-12
 
 ### Changed

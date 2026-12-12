@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sni-watchdog.sh  (1.1.0)
+# sni-watchdog.sh  (1.2.0)
 #
 # Workaround for COSMIC: cosmic-applet-status-area (owner of the D-Bus name
 # org.kde.StatusNotifierWatcher) sometimes stops answering after sleep/hibernate.
@@ -10,9 +10,15 @@
 #      (the one started by cosmic-session if present, else the newest) and stop
 #      the others including their applet process trees.
 #   2. If the watcher does not answer twice in a row: write diagnosis, stop the
-#      panel + its applet tree + orphaned status-area applets, then wait briefly (SESSION_WAIT)
-#      for cosmic-session to start a new panel. Only if none appears does
-#      the script start one itself (systemd-run --scope, environment of the old panel).
+#      panel + its applet tree + orphaned status-area applets, then wait up to
+#      SESSION_WAIT seconds for cosmic-session to restart the panel (cosmic-session
+#      >= 1.12.0 restarts it within 60 s). Only if none appears does the script
+#      start one itself (systemd-run --scope, environment of the old panel).
+#
+# Note: cosmic-session < 1.12.0 (launch-pad before commit 3349902) doubles the
+# restart delay after every panel exit and never resets the counter; after a
+# long uptime the panel can stay away for an hour. --status reports when the
+# running cosmic-session is older than the installed one.
 #
 # Modes:
 #   --check     read-only: does the watcher answer?  (exit 0 OK / 1 no reply)
@@ -40,7 +46,7 @@ LOG="$LOGDIR/watchdog.log"
 FAILS="$STATEDIR/failcount"
 LASTREC="$STATEDIR/last_recover"
 MIN_RECOVER_INTERVAL=600   # s: at most one automatic recovery per 10 min
-SESSION_WAIT=5             # s: measured 12.12.2026: cosmic-session does NOT restart the panel (60 s, nothing)
+SESSION_WAIT=65            # s: cosmic-session >= 1.12.0 restarts the panel within 60 s
 VERIFY_WAIT=30             # s: wait for the watcher to answer afterwards
 APPLET_RE='^(/usr/bin/)?cosmic-applet-status-area( |$)'
 
@@ -84,6 +90,9 @@ status() {
     local s p
     s="$(session_pid)"
     echo "cosmic-session pid: ${s:-none}"
+    if [ -n "$s" ] && readlink "/proc/$s/exe" 2>/dev/null | grep -q '(deleted)$'; then
+        echo "! cosmic-session runs an outdated binary (updated since login): log out or reboot"
+    fi
     for p in $(pgrep -x cosmic-panel); do
         echo "cosmic-panel pid=$p ppid=$(ppid_of "$p") children=$(pgrep -cP "$p")"
     done
@@ -135,6 +144,9 @@ diagnose() {
                 echo "NO REPLY: $name pid=$pid ($comm)"
             fi
         done
+        echo "== cosmic-session restart delays (this boot, last 5)"
+        { journalctl -b --no-pager; journalctl --user -b --no-pager; } 2>/dev/null \
+            | grep -E 'before restarting process cosmic-(panel|notifications)' | tail -n 5
         echo "== journal (user, last 15 min)"
         journalctl --user --since "-15min" --no-pager 2>/dev/null \
             | grep -iE 'status-area|cosmic-panel|StatusNotifier' | tail -n 50
