@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
 ### Changed
 
 - Wait up to 65 s for cosmic-session to restart the panel before starting one (was 5 s); cosmic-session 1.12.0 restarts it within 60 s, so the watchdog no longer races it and creates a duplicate.
