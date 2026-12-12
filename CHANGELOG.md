@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `tools/privacy_scan.sh` (private terms in files, paths, commit messages; no-reply identities) and a pre-push hook that runs `tools/check.sh`.
+- Sample privacy lists in `examples/privacy/`, CONTRIBUTING.md, README sections "How this project is built" and "Deviations from dev-conventions".
+
+### Changed
+
+- The data folder of an installation before 1.3.0 (`~/scripts/sni-watchdog`) is moved once into the XDG state folder on the first run (`mv --backup=numbered`, every move reported, nothing deleted).
+
 ## [1.2.0] - 2026-12-12
 
 ### Changed
